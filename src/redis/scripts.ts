@@ -17,8 +17,10 @@ function rotateLeft(value: number, bits: number): number {
  * SHA-1 of an ASCII or UTF-8 text, as lowercase hex. Pure TypeScript, so the adapter needs neither `node:crypto` nor a
  * round trip to `SCRIPT LOAD`.
  */
+const TEXT_ENCODER = new TextEncoder();
+
 export function sha1(text: string): string {
-  const input = new TextEncoder().encode(text);
+  const input = TEXT_ENCODER.encode(text);
   const total = ((input.length + 9 + 63) >> 6) << 6;
   const padded = new Uint8Array(total);
   padded.set(input);

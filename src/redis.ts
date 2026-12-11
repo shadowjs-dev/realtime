@@ -86,9 +86,11 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+const TEXT_DECODER = new TextDecoder();
+
 function text(reply: unknown): string {
   if (typeof reply === "string") return reply;
-  if (reply instanceof Uint8Array) return new TextDecoder().decode(reply);
+  if (reply instanceof Uint8Array) return TEXT_DECODER.decode(reply);
   if (typeof reply === "number") return String(reply);
   throw new TypeError("Redis answered with an unexpected reply.");
 }
