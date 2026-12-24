@@ -462,13 +462,17 @@ export function createHubCore(options: HubOptions = {}): HubCore {
     sub.pumping = true;
     try {
       while (sub.active) {
-        sub.buffer = sub.buffer.filter((message) => message.seq > sub.seq);
-        const next = sub.buffer[0];
-        if (next !== undefined && next.seq === sub.seq + 1) {
-          deliver(sub, next, false);
-          sub.buffer.shift();
-          continue;
+        // Everything that follows without a gap goes out in one pass; what is left has a gap before it.
+        let sent = 0;
+        for (const message of sub.buffer) {
+          if (message.seq > sub.seq + 1) break;
+          sent += 1;
+          if (message.seq <= sub.seq) continue;
+          deliver(sub, message, false);
+          if (!sub.active) return;
         }
+        if (sent > 0) sub.buffer.splice(0, sent);
+        const next = sub.buffer[0];
         const target = next === undefined ? (upTo ?? 0) : next.seq - 1;
         if (sub.seq >= target) break;
         const page = await adapter.history(
@@ -503,6 +507,8 @@ export function createHubCore(options: HubOptions = {}): HubCore {
   }
 
   function onPresence(chan: ChanState, event: PresenceEvent): void {
+    // The same text for everyone who watches, made when the first of them needs it.
+    let text: string | undefined;
     for (const sub of chan.subs) {
       // A change to this connection's own member made elsewhere (an HTTP post to another server) is what a write-back after an
       // expiry has to carry, so the connection's copy follows it.
@@ -517,12 +523,15 @@ export function createHubCore(options: HubOptions = {}): HubCore {
       }
       if (!sub.active || (!sub.joined && !sub.watch)) continue;
       if (sub.queued !== undefined) sub.queued.push(event);
-      else sendPresence(sub, event);
+      else {
+        text ??= presenceFrame(event);
+        send(sub.conn, text);
+      }
     }
   }
 
-  function sendPresence(sub: SubState, event: PresenceEvent): void {
-    sendFrame(sub.conn, { t: "pres", c: event.channel, op: event.op, m: event.member });
+  function presenceFrame(event: PresenceEvent): string {
+    return encodeFrame({ t: "pres", c: event.channel, op: event.op, m: event.member });
   }
 
   /** Removes a subscription from its connection and channel; tells the peer when `why` is given. */
@@ -743,7 +752,7 @@ export function createHubCore(options: HubOptions = {}): HubCore {
           : version !== undefined && version >= event.member.v
       )
         continue;
-      sendPresence(sub, event);
+      send(sub.conn, presenceFrame(event));
     }
   }
 
@@ -851,7 +860,10 @@ export function createHubCore(options: HubOptions = {}): HubCore {
         name,
       );
     const sub = target;
-    const handler = sub.rule.handlers?.[frame.e];
+    const handlers = sub.rule.handlers;
+    // The client chooses the name: `constructor` or `toString` must not reach what every object inherits.
+    const handler =
+      handlers !== undefined && Object.hasOwn(handlers, frame.e) ? handlers[frame.e] : undefined;
     if (handler === undefined) return fail(conn, n, "no_handler", name);
     if (conn.pending.size >= limits.maxPendingRequests)
       return fail(conn, n, "limit", name, ...(__DEV__ ? ["too many requests in flight"] : []));

@@ -35,9 +35,11 @@ export function sseParser(
   // The `data` lines of the event being read, joined by newlines; undefined until the event has one.
   let data: string | undefined;
   return (chunk) => {
+    // A piece of a long line: nothing to split, and the part that waits is not searched again.
+    const partial = !buffer.endsWith("\r") && !/[\r\n]/.test(chunk);
     // A line ends at LF, CRLF or CR; a CR at the very end waits for the next chunk, which may start with the LF.
-    const lines = (buffer + chunk).split(/\r\n|\n|\r(?!$)/);
-    buffer = lines.pop() ?? "";
+    const lines = partial ? [] : (buffer + chunk).split(/\r\n|\n|\r(?!$)/);
+    buffer = partial ? buffer + chunk : (lines.pop() ?? "");
     for (const line of lines) {
       if (line === "") {
         if (name === "rt" && data !== undefined) onData(data);

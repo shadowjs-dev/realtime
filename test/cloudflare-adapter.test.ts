@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Adapter, PublishOptions } from "../src/adapter";
 import { type CloudflareRealtimeOptions, cloudflareAdapter } from "../src/cloudflare";
-import { MAX_ENTRY_BYTES } from "../src/cloudflare/wire";
+import { MAX_ENTRY_BYTES, parseRequest } from "../src/cloudflare/wire";
 import { RealtimeError } from "../src/errors";
 import type { Member, PresenceEvent, ServerFrame, StoredEntry } from "../src/protocol";
 import { createHub, type Hub } from "../src/server/index";
@@ -485,6 +485,60 @@ describe("cloudflare adapter: a hub on it", () => {
     expect(subscriber.frames.flatMap((frame) => (frame.t === "msg" ? [frame.d] : []))).toEqual([
       0, 1, 2, 3, 4, 5, 6, 7, 8, 9,
     ]);
+  });
+
+  it("[RT-CF-132] a publish with an idempotency key goes through a hub: from a visitor, from a user with any id, and from the server", async () => {
+    const namespace = space();
+    const errors: unknown[] = [];
+    const hub = createHub({
+      adapter: adapterOn(namespace),
+      channels: { "chat:{room}": { subscribe: true, publish: true } },
+      onError: (error) => errors.push(error),
+    });
+    hubs.push(hub);
+    const longest = `${"é/ ".repeat(85)}z`;
+    expect(longest).toHaveLength(256);
+    const connections = [undefined, "ada", "org/7 é", longest].map((user) =>
+      connectTest(hub, user === undefined ? {} : { user }),
+    );
+    let seq = 0;
+    for (const connection of connections) {
+      for (const n of [1, 2]) {
+        connection.send({ t: "pub", n, c: "chat:a", e: "message", d: "hi", k: "k1" });
+        await until(() =>
+          connection.frames.some(
+            (frame) => (frame.t === "ack" || frame.t === "err") && frame.n === n,
+          ),
+        );
+      }
+      seq += 1;
+      // The same key is one message for its publisher, and says nothing about the key of another one.
+      expect(connection.frames.filter((frame) => frame.t === "ack")).toEqual([
+        { t: "ack", n: 1, s: seq },
+        { t: "ack", n: 2, s: seq, dup: true },
+      ]);
+    }
+    expect(await hub.publish("chat:a", "message", "hi", { key: "k1" })).toEqual({
+      seq: seq + 1,
+      duplicate: false,
+    });
+    expect(await hub.publish("chat:a", "message", "hi", { key: "k1" })).toEqual({
+      seq: seq + 1,
+      duplicate: true,
+    });
+    expect(errors).toEqual([]);
+  });
+
+  it("[RT-CF-133] the object still refuses a key that no hub makes", () => {
+    const parse = (key: unknown): boolean =>
+      parseRequest("publish", {
+        channel: "chat:a",
+        entry: { event: "e", data: "1" },
+        options: { ...rules, key },
+      }).ok;
+    for (const key of ["k", "k/a", "k/s", "k/u:ada", "k/u:a/b"]) expect(parse(key), key).toBe(true);
+    for (const key of ["", "/a", "a b/a", "k/", `${"k".repeat(65)}/a`, `k/u:${"x".repeat(257)}`, 1])
+      expect(parse(key), String(key)).toBe(false);
   });
 
   it("[RT-CF-131] presence joins on one hub are seen by a client of the other, and the leave arrives when the connection closes", async () => {

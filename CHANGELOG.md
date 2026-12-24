@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.4.0
+
+### Security
+
+- A request whose event is named after something every object inherits (`constructor`, `toString`) is answered with `no_handler`. It called the inherited function, which could send the server-side identity back to the client.
+
+### Fixed
+
+- `cloudflareAdapter`: a publish with an idempotency key reaches the channel. The channel object refused the key a hub makes from it (the key and its publisher), and `@shadow-js/realtime/client` sends a key with every publish, so a client got `unavailable` for each message.
+
+### Changed
+
+- A presence change is encoded once per channel instead of once per member, messages that waited for a history page go out in one pass, and the event-stream client no longer searches a long partial line again with each chunk.
+
 ## 1.3.0
 
 ### Changed

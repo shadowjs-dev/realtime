@@ -435,6 +435,19 @@ describe("requests", () => {
       [3, "no_handler"],
     ]);
   });
+
+  it("[RT-AUD-01] an event named after something every object inherits has no handler", async () => {
+    const hub = hubOf({ channels: rules });
+    const a = connectTest(hub, { user: "ann" });
+    a.send({ t: "sub", n: 1, c: "rpc:1" });
+    const names = ["constructor", "toString", "valueOf", "hasOwnProperty", "__proto__"];
+    names.forEach((e, at) => {
+      a.send({ t: "req", n: at + 2, c: "rpc:1", e, d: { x: 1 } });
+    });
+    await a.settled();
+    expect(a.frames.filter((frame) => frame.t === "rep")).toEqual([]);
+    expect(errs(a).map((frame) => frame.code)).toEqual(names.map(() => "no_handler"));
+  });
 });
 
 describe("presence", () => {

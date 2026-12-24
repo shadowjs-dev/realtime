@@ -160,13 +160,25 @@ function parseEntry(value: unknown): StoredEntry | undefined {
   };
 }
 
+/**
+ * Whether `value` is a key as an adapter gets it: an idempotency key, which a hub follows with `/` and the scope of its
+ * publisher. The longest scope is `u:` and a user id of 256 characters, which may be any text.
+ */
+function isScopedKey(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const at = value.indexOf("/");
+  if (at === -1) return isIdempotencyKey(value);
+  const scope = value.length - at - 1;
+  return isIdempotencyKey(value.slice(0, at)) && scope > 0 && scope <= 258;
+}
+
 function parseOptions(value: unknown): PublishOptions | undefined {
   if (!isRecord(value)) return undefined;
   const { history, historyTtlMs, key, idempotencyTtlMs } = value;
   if (!isCount(history, MAX_HISTORY)) return undefined;
   if (!isCount(historyTtlMs, MAX_TTL_MS * 366)) return undefined;
   if (!isCount(idempotencyTtlMs, MAX_TTL_MS)) return undefined;
-  if (key !== undefined && !isIdempotencyKey(key)) return undefined;
+  if (key !== undefined && !isScopedKey(key)) return undefined;
   return key === undefined
     ? { history, historyTtlMs, idempotencyTtlMs }
     : { history, historyTtlMs, key, idempotencyTtlMs };
