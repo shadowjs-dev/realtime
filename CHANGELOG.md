@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.1
+
+### Changed
+
+- Released at 1.4.1 with the other packages. No change to this package.
+
 ## 1.4.0
 
 ### Security
